@@ -116,8 +116,12 @@ class Encryption
             ->encrypt($value, $serialize);
     }
 
-    public function decrypt(?string $payload, bool $unserialize = true): mixed
+    public function decrypt(?string $payload, bool $unserialize = true, bool $strict = false): mixed
     {
+        if ($strict && $this->encrypter instanceof PHPEncrypter) {
+            return $this->encrypter->decrypt($payload, $unserialize, true);
+        }
+
         return $this->encrypter
             ->decrypt($payload, $unserialize);
     }

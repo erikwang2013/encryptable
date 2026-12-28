@@ -124,7 +124,7 @@ class PHPEncrypter extends Encrypter
             return null;
         }
 
-        if (! $this->isEncrypted($payload)) {
+        if (! $this->isEncrypted($payload) && ! $this->isDecryptablePayload($payload)) {
             return $payload;
         }
 
@@ -143,7 +143,7 @@ class PHPEncrypter extends Encrypter
 
         // Cheap format-only check. encrypt() additionally verifies the payload
         // decrypts before skipping, so a crafted lookalike cannot bypass encryption.
-        // V0 (prefixless) legacy blobs are not flagged; rotateToCurrentKey skips them as-is.
+        // V0 (prefixless) legacy blobs are not flagged; rotateToCurrentKey authenticates them separately.
         if ($decoded === false || $decoded === '') {
             return false;
         }

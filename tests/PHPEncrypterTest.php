@@ -209,7 +209,7 @@ final class PHPEncrypterTest extends TestCase
         self::assertSame('legacy-value', $encrypter->decrypt($legacy, true));
     }
 
-    public function test_v0_legacy_payload_is_not_detected_as_encrypted(): void
+    public function test_v0_legacy_payload_is_not_detected_as_encrypted_but_rotation_migrates_it(): void
     {
         $key = str_repeat('k', 16);
         $encrypter = $this->make($key, 'aes-128-ecb');
@@ -217,8 +217,34 @@ final class PHPEncrypterTest extends TestCase
         $legacy = base64_encode(openssl_encrypt('crypt:legacy', 'aes-128-ecb', $key, OPENSSL_RAW_DATA));
 
         self::assertFalse($encrypter->isEncrypted($legacy));
-        // rotateToCurrentKey therefore treats it as plaintext and returns it as-is
-        self::assertSame($legacy, $encrypter->rotateToCurrentKey($legacy, false));
+
+        $rotated = $encrypter->rotateToCurrentKey($legacy, false);
+        self::assertNotSame($legacy, $rotated);
+        self::assertIsString($rotated);
+        self::assertTrue($encrypter->isEncrypted($rotated));
+        self::assertSame('legacy', $encrypter->decrypt($rotated, false));
+    }
+
+    public function test_rotate_migrates_serialized_v0_payload(): void
+    {
+        $key = str_repeat('k', 16);
+        $encrypter = $this->make($key, 'aes-128-ecb');
+
+        $legacy = base64_encode(openssl_encrypt('crypt:string:legacy-value', 'aes-128-ecb', $key, OPENSSL_RAW_DATA));
+
+        $rotated = $encrypter->rotateToCurrentKey($legacy);
+        self::assertNotSame($legacy, $rotated);
+        self::assertIsString($rotated);
+        self::assertSame('legacy-value', $encrypter->decrypt($rotated));
+    }
+
+    public function test_rotate_leaves_non_encrypted_payloads_unchanged(): void
+    {
+        $encrypter = $this->make(str_repeat('k', 16));
+
+        self::assertSame('plain text', $encrypter->rotateToCurrentKey('plain text', false));
+        $base64Plain = base64_encode('just bytes');
+        self::assertSame($base64Plain, $encrypter->rotateToCurrentKey($base64Plain, false));
     }
 
     // ── Rotation ──

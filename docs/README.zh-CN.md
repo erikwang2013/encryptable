@@ -43,7 +43,7 @@
 | 需要 Eloquent 属性加密，在 `$casts` 中声明即可。 | 需要全盘或文件系统级加密（如 LUKS、云盘加密）。 |
 | 需要对加密列执行唯一性 / 存在性查询。 | 不需要查询能力，偏好更强的认证加密（如 libsodium `secretbox`）。 |
 | 面向多框架交付，希望加密契约统一。 | 仅面向单一框架，优先使用其原生加密（如 Laravel 内置 `encrypted` cast）。 |
-| 需要零停机密钥轮换。 | 安全模型要求逐行随机 IV/Nonce 和 HMAC 完整性认证。 |
+| 需要零停机密钥轮换。 | 安全模型要求可在 SQL 中直接查询的列仍具备随机化与 AEAD 认证（确定性 ECB 列不提供这两点）。 |
 
 ### 项目宠物：Locky · 小锁灵
 
@@ -200,10 +200,10 @@ $sql        = Encryption::db()->decrypt('phone');      // SQL 片段，方言取
 原生场景要点：
 
 - `Encryption::configure()` 只填充**兜底**配置槽。容器绑定与 `Encryption::setResolver()` 优先级更高，因此在 Laravel / Hyperf 中调用它不会改变既有行为。
-- `Encryption::db()` 的方言探测顺序：`configure()` 的 `db_driver` → `ENCRYPTION_DB_DRIVER` → 传给 `new EnvDbDriverDetector(null, $pdo)` 的 `PDO` 连接 → 默认 MySQL。
+- `EnvDbDriverDetector` 的方言探测顺序：构造函数传入的 driver（`configure()` 的 `db_driver`）→ 传给 `new EnvDbDriverDetector(null, $pdo)` 的 `PDO` 连接 → `ENCRYPTION_DB_DRIVER` → 默认 MySQL。（`Encryption::db()` 走 configure / `ENCRYPTION_DB_DRIVER` 两层；仅在自行构造 detector 时才需要传入 `PDO`。）
 - 载荷类型遵循序列化信封：`string`、`int`、`float`、`bool`、`null`（默认 `$serialize = true`）。使用 `$serialize = false` 时请传标量或 `Stringable`；数组与对象会抛出 `SerializationException`，而不是裸 `TypeError`。
 - `Encryption::isEncrypted()` 只识别**应用层**载荷格式（`\x01`/`\x02` 前缀）；数据库格式的密文由 DBEncrypter 内部判断。
-- 解密失败默认不抛异常：`decrypt()` 会原样返回输入，除非传入 `$strict = true`（`rotateToCurrentKey()` 始终严格）。
+- 解密失败默认不抛异常：`Encryption::php()->decrypt()` 会原样返回输入，除非在第三个参数传入 `$strict = true`（`rotateToCurrentKey()` 始终严格）。
 
 ---
 
@@ -325,10 +325,10 @@ php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServi
 |------|------|
 | **配置契约** | `EncryptableConfigContract::getPreviousKeys(): array` 表示仅用于**解密兜底**的已下线密钥列表，在主密钥 `getKey()` 无法解出合法明文后再**按顺序**尝试。Laravel（`encryptable.previous_keys`）、Webman 插件 `app.php`、Hyperf（`plugins.*` / `encryptable.*`）、ThinkPHP（`encryptable.previous_keys`）、无容器时的 `EnvEncryptableConfig`（`ENCRYPTION_PREVIOUS_KEYS`）均已对接。 |
 | **解析** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` 将环境变量或配置统一为 `list<string>`：支持逗号分隔、`["k1","k2"]` 形式的 JSON 字符串、或 PHP 数组。 |
-| **密钥环** | 基类 `Encrypter::getDecryptionKeyRing()` 生成 `[主密钥, …previous_keys]`，去空、去与主密钥重复项。**环内所有密钥须与主密钥使用同一 `cipher`。** |
+| **密钥环** | 基类 `Encrypter::getDecryptionKeyRing()` 生成 `[主密钥, …previous_keys]`，去空、去与主密钥重复项。**环内所有密钥须与主密钥使用同一 `cipher` 且规范化后的密钥长度一致**；长度不符的旧钥会抛出 `MissingEncryptionKeyException`。 |
 | **加密** | `PHPEncrypter::encrypt()` **仅使用主密钥**（`getKey()`），不会用 `previous_keys` 加密。 |
 | **解密与 `isEncrypted()`** | 解密按密钥环顺序逐个尝试，仅当结果以包内约定的脏前缀（`crypt:`）开头时才视为成功，避免把错误密钥产生的乱码当成明文。`isEncrypted()` 本身只做轻量格式检查（严格 base64 + `\x01`/`\x02` 标记 + 最小长度），不执行任何 OpenSSL 运算。 |
-| **重加密 API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)`：先用密钥环解密，再用**当前主密钥**加密。`Encryption::php()->rotateToCurrentKey(...)` 为其代理。非密文原样返回，`null` 仍为 `null`。 |
+| **重加密 API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)`：先用密钥环解密，再用**当前主密钥**加密。`Encryption::php()->rotateToCurrentKey(...)` 为其代理。非密文原样返回；旧版 V0（无标记、非 AEAD）密文会被认证并迁移为当前格式；`null` 仍为 `null`。 |
 | **不适用场景** | **`Encryption::db()` / `DBEncrypter`**：生成 SQL 时**只嵌入主密钥**，**不读取** `previous_keys`。数据库函数侧密文轮换需在应用层或迁移脚本中解密再写回，不能依赖本节的密钥环。 |
 
 #### 建议上线步骤（运维）
@@ -408,7 +408,7 @@ class User extends Model
 }
 ```
 
-读写该模型属性时，会自动经过 PHP 侧加解密。
+读写该模型属性时，会自动经过 PHP 侧加解密。对已有模型重复赋相同的明文值（或回改为原值）会复用已存储的密文，因此随机 IV 算法不会把该属性标记为脏，也不会在保存时重复加密。
 
 ### 2. 手动加解密（PHP）
 
@@ -434,6 +434,8 @@ $expr = Encryption::db()->decrypt('column_name');
 ```
 
 > `Encryption::db()->encrypt()` 存储 `base64(HMAC + AES-ECB 密文)`，让加密列保持可检索；`decrypt()` 返回的 SQL 片段会去掉 HMAC 前缀再解密列值。两者都只使用主密钥。
+>
+> SQL 片段以十六进制嵌入密钥（MySQL 为 `UNHEX('…')`，PostgreSQL 为 `decode('…', 'hex')`），因此包含引号、反斜杠或 NUL 的原始密钥与 `base64:` 密钥都能生成合法 SQL。MySQL 需将会话的 `block_encryption_mode` 设为 `aes-128-ecb` 或 `aes-256-ecb` 以匹配密钥长度（否则 `AES_DECRYPT` 按服务器默认的 `aes-128-ecb` 处理）；PostgreSQL pgcrypto 会根据密钥长度选择 AES 变体。
 
 ### 4. 自定义验证规则
 
@@ -475,7 +477,8 @@ Validator::make($data, [
 
 ```bash
 composer install
-composer test        # Pest
+composer test        # PHPUnit
+composer test:pest   # Pest
 composer analyse     # PHPStan（需项目内配置）
 composer format      # Laravel Pint
 ```

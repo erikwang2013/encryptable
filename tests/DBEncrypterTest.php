@@ -151,7 +151,8 @@ final class DBEncrypterTest extends TestCase
         self::assertStringContainsString('AES_DECRYPT(', $sql);
         self::assertStringContainsString('FROM_BASE64(', $sql);
         self::assertStringContainsString('email', $sql);
-        self::assertStringContainsString(str_repeat('k', 16), $sql);
+        self::assertStringContainsString("UNHEX('" . bin2hex(str_repeat('k', 16)) . "')", $sql);
+        self::assertStringNotContainsString(str_repeat('k', 16), $sql);
     }
 
     public function test_postgres_fragment_structure(): void
@@ -165,19 +166,27 @@ final class DBEncrypterTest extends TestCase
         self::assertStringContainsString("decode(", $sql);
         self::assertStringContainsString("'base64'", $sql);
         self::assertStringContainsString("'aes-ecb'", $sql);
-        self::assertStringContainsString(str_repeat('k', 16), $sql);
+        self::assertStringContainsString("decode('" . bin2hex(str_repeat('k', 16)) . "', 'hex')", $sql);
+        self::assertStringNotContainsString(str_repeat('k', 16), $sql);
     }
 
-    public function test_sql_key_single_quotes_are_escaped(): void
+    public function test_sql_key_is_hex_encoded_for_unsafe_key_bytes(): void
     {
-        // 16 bytes containing single quotes
-        $key = "k'k'k'k'k'k'k'k'";
-        $db = $this->makeDb($key, 'aes-128-ecb');
+        // 16 bytes containing quote, backslash and NUL, supplied as a base64: key
+        $rawKey = "k'k\\k\0" . str_repeat('k', 10);
+        self::assertSame(16, strlen($rawKey));
+        $db = $this->makeDb('base64:' . base64_encode($rawKey), 'aes-128-ecb');
 
         $sql = $db->decrypt('email');
+        $expectedHex = bin2hex($rawKey);
 
-        self::assertStringContainsString(str_replace("'", "''", $key), $sql);
-        self::assertStringNotContainsString("'" . $key, $sql);
+        self::assertStringContainsString("UNHEX('{$expectedHex}')", $sql);
+        self::assertStringNotContainsString($rawKey, $sql);
+        self::assertStringNotContainsString("k''", $sql, 'Raw key bytes must not be embedded or SQL-escaped.');
+
+        $postgres = $this->makeDb($rawKey, 'aes-128-ecb', true)->decrypt('email');
+        self::assertStringContainsString("decode('{$expectedHex}', 'hex')", $postgres);
+        self::assertStringNotContainsString($rawKey, $postgres);
     }
 
     public function test_qualified_column_name_is_accepted(): void
