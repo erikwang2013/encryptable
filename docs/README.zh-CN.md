@@ -201,7 +201,7 @@ $sql        = Encryption::db()->decrypt('phone');      // SQL 片段，方言取
 
 - `Encryption::configure()` 只填充**兜底**配置槽。容器绑定与 `Encryption::setResolver()` 优先级更高，因此在 Laravel / Hyperf 中调用它不会改变既有行为。
 - `EnvDbDriverDetector` 的方言探测顺序：构造函数传入的 driver（`configure()` 的 `db_driver`）→ 传给 `new EnvDbDriverDetector(null, $pdo)` 的 `PDO` 连接 → `ENCRYPTION_DB_DRIVER` → 默认 MySQL。（`Encryption::db()` 走 configure / `ENCRYPTION_DB_DRIVER` 两层；仅在自行构造 detector 时才需要传入 `PDO`。）
-- 载荷类型遵循序列化信封：`string`、`int`、`float`、`bool`、`null`（默认 `$serialize = true`）。使用 `$serialize = false` 时请传标量或 `Stringable`；数组与对象会抛出 `SerializationException`，而不是裸 `TypeError`。
+- 载荷类型遵循序列化信封：`string`、`int`、`float`、`bool`、`null`（默认 `$serialize = true`）。`float` 按完整 IEEE-754 精度往返，包含 `INF`、`-INF` 与 `NAN`。使用 `$serialize = false` 时请传标量或 `Stringable`；数组与对象会抛出 `SerializationException`，而不是裸 `TypeError`。
 - `Encryption::isEncrypted()` 只识别**应用层**载荷格式（`\x01`/`\x02` 前缀）；数据库格式的密文由 DBEncrypter 内部判断。
 - 解密失败默认不抛异常：`Encryption::php()->decrypt()` 会原样返回输入，除非在第三个参数传入 `$strict = true`（`rotateToCurrentKey()` 始终严格）。
 
