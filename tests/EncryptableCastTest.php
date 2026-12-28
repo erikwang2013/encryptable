@@ -81,6 +81,17 @@ final class EncryptableCastTest extends TestCase
         self::assertSame($existing, $again);
     }
 
+    public function test_set_reuses_ciphertext_for_unchanged_full_precision_float(): void
+    {
+        $value = 0.1 + 0.2;
+        $existing = $this->cast->set(new \stdClass, 'amount', $value, []);
+
+        $again = $this->cast->set(new \stdClass, 'amount', $value, ['amount' => $existing]);
+
+        self::assertSame($existing, $again);
+        self::assertSame($value, $this->cast->get(new \stdClass, 'amount', $existing, []));
+    }
+
     public function test_set_reencrypts_when_value_changes(): void
     {
         $existing = $this->cast->set(new \stdClass, 'email', 'old@example.com', []);
