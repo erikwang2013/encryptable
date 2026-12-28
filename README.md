@@ -45,7 +45,7 @@ Applications that handle personally identifiable information (PII), health recor
 | You need Eloquent attribute encryption that "just works" with `$casts`. | You need full-disk or filesystem-level encryption (use LUKS, AWS EBS encryption, etc.). |
 | You need to run uniqueness/existence checks against encrypted columns. | You don't need queryability and prefer stronger authenticated encryption (e.g. libsodium's `secretbox`). |
 | You ship to multiple PHP frameworks and want one encryption contract. | You only target one framework and prefer its native encryption (e.g. Laravel's built-in `encrypted` cast). |
-| You need to rotate encryption keys with zero downtime. | Your threat model requires per-row IVs/nonces and HMAC authentication. |
+| You need to rotate encryption keys with zero downtime. | Your security model requires authenticated encryption for columns you query directly in SQL (deterministic ECB columns are neither randomized nor AEAD). |
 
 ### Project pet: Locky · 小锁灵
 
@@ -202,10 +202,10 @@ $sql        = Encryption::db()->decrypt('phone');      // SQL fragment, dialect 
 Notes for the native path:
 
 - `Encryption::configure()` only fills the **fallback** slot. Container bindings and `Encryption::setResolver()` still win, so calling it inside Laravel/Hyperf changes nothing.
-- `Encryption::db()` probes the dialect in this order: `db_driver` from `configure()` → `ENCRYPTION_DB_DRIVER` → a `PDO` connection you pass to `new EnvDbDriverDetector(null, $pdo)` → MySQL as the default.
+- `EnvDbDriverDetector` probes the dialect in this order: constructor driver (`db_driver` from `configure()`) → a `PDO` connection passed to `new EnvDbDriverDetector(null, $pdo)` → `ENCRYPTION_DB_DRIVER` → MySQL as the default. (`Encryption::db()` uses the configure/`ENCRYPTION_DB_DRIVER` levels; pass `PDO` only when constructing a detector yourself.)
 - Payload types follow the serialization envelope: `string`, `int`, `float`, `bool`, `null` (`$serialize = true`, the default). With `$serialize = false` pass a scalar or a `Stringable` — arrays and objects throw `SerializationException` instead of a raw `TypeError`.
 - `Encryption::isEncrypted()` recognises the **application-level** payload format only (`\x01`/`\x02` prefix); DB-format ciphertext is checked by the DB encrypter internally.
-- Failed decryption is not fatal by default: `decrypt()` returns the input unchanged unless you pass `$strict = true` (`rotateToCurrentKey()` is always strict).
+- Failed decryption is not fatal by default: `Encryption::php()->decrypt()` returns the input unchanged unless you pass `$strict = true` as the third argument (`rotateToCurrentKey()` is always strict).
 
 ---
 
@@ -327,10 +327,10 @@ You can **change the primary encryption key without taking the app offline for a
 |------|----------|
 | **Config contract** | `EncryptableConfigContract::getPreviousKeys(): array` — retired keys used **only after** the primary `getKey()` fails to produce valid plaintext. Implemented for Laravel (`encryptable.previous_keys`), Webman plugin `app.php`, Hyperf (`plugins.*` / `encryptable.*`), ThinkPHP (`encryptable.previous_keys`), and `EnvEncryptableConfig` (`ENCRYPTION_PREVIOUS_KEYS`). |
 | **Parsing** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` turns `ENCRYPTION_PREVIOUS_KEYS` or config into a `list<string>`: comma-separated values, or a JSON array string (e.g. `["k1","k2"]`), or an already-loaded PHP array. |
-| **Key ring** | `Encrypter::getDecryptionKeyRing()` builds `[primary, …previous]` with empty strings and duplicate keys removed. **All keys in the ring must share the same `cipher`.** |
+| **Key ring** | `Encrypter::getDecryptionKeyRing()` builds `[primary, …previous]` with empty strings and duplicate keys removed. **All keys in the ring must share the same `cipher` and normalized key length**; a wrong-length previous key throws `MissingEncryptionKeyException`. |
 | **Encrypt** | `PHPEncrypter::encrypt()` always uses the **primary** key only (`getKey()`). |
 | **Decrypt & `isEncrypted()`** | Decrypt tries each ring key in order and accepts a plaintext only when it starts with the internal dirty prefix (`crypt:`), so random garbage from a wrong key is not treated as valid. `isEncrypted()` itself is a cheap format check (strict base64 + `\x01`/`\x02` marker + minimum length) and runs no OpenSSL work. |
-| **Re-encrypt API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)` decrypts with the ring then re-encrypts with the **current** primary. **`Encryption::php()->rotateToCurrentKey(...)`** delegates to it. Non-encrypted payloads are returned unchanged; `null` stays `null`. |
+| **Re-encrypt API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)` decrypts with the ring then re-encrypts with the **current** primary. **`Encryption::php()->rotateToCurrentKey(...)`** delegates to it. Non-encrypted payloads are returned unchanged; legacy V0 (prefixless, non-AEAD) payloads are authenticated and migrated to the current format; `null` stays `null`. |
 | **Out of scope** | **`Encryption::db()` / `DBEncrypter`** — SQL snippets use the **primary** key only. `previous_keys` is **ignored** there. Rotate DB-native encrypted columns with an app-side or migration pipeline (read → decrypt in PHP if needed → write), not via this ring. |
 
 #### Recommended rollout (operations)
@@ -410,7 +410,7 @@ class User extends Model
 }
 ```
 
-Attributes are encrypted/decrypted automatically on read/write.
+Attributes are encrypted/decrypted automatically on read/write. Re-assigning the same plaintext value to an existing model (or reverting to its original value) reuses the stored ciphertext, so random-IV ciphers do not mark the attribute dirty or re-encrypt it on save.
 
 ### 2. Manual encrypt/decrypt (PHP)
 
@@ -436,6 +436,8 @@ $expr = Encryption::db()->decrypt('column_name');
 ```
 
 > `Encryption::db()->encrypt()` stores `base64(HMAC + AES-ECB ciphertext)` so encrypted columns stay queryable; `decrypt()` returns the SQL fragment that strips the HMAC and decrypts a stored column. Both use the primary key only.
+>
+> The SQL fragment embeds the key as hex (`UNHEX('…')` on MySQL, `decode('…', 'hex')` on PostgreSQL), so raw or `base64:` keys containing quotes, backslashes or NUL remain valid SQL. On MySQL, set the session `block_encryption_mode` to `aes-128-ecb` or `aes-256-ecb` to match the key size (`AES_DECRYPT` otherwise follows the server default `aes-128-ecb`); PostgreSQL pgcrypto selects the AES variant from the key length.
 
 ### 4. Custom validation rules
 
@@ -477,7 +479,8 @@ Validator::make($data, [
 
 ```bash
 composer install
-composer test        # Pest
+composer test        # PHPUnit
+composer test:pest   # Pest
 composer analyse     # PHPStan (requires local config)
 composer format      # Laravel Pint
 ```
