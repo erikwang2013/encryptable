@@ -37,6 +37,12 @@ class Serializer
             return $value ? 'boolean:1' : 'boolean:0';
         }
 
+        if ($valueType === 'double') {
+            // var_export honours serialize_precision=-1 (shortest exact round-trip);
+            // strval() uses precision=14 and silently drops digits, e.g. 0.1+0.2.
+            return 'double:' . var_export($value, true);
+        }
+
         return "{$valueType}:" . strval($value);
     }
 
@@ -56,6 +62,11 @@ class Serializer
 
         if (! in_array($valueType, self::SUPPORTED_TYPES, true)) {
             throw new UnserializationException;
+        }
+
+        // settype() maps the non-finite tokens produced by var_export() to 0.0.
+        if ($valueType === 'double' && ($value === 'INF' || $value === '-INF' || $value === 'NAN')) {
+            return $value === 'NAN' ? NAN : ($value === 'INF' ? INF : -INF);
         }
 
         if (! settype($value, $valueType)) {

@@ -103,4 +103,24 @@ final class SerializerTest extends TestCase
             self::assertSame($value, Serializer::unserialize(Serializer::serialize($value)));
         }
     }
+
+    public function test_float_roundtrip_keeps_full_precision(): void
+    {
+        self::assertSame('double:0.30000000000000004', Serializer::serialize(0.1 + 0.2));
+
+        foreach ([0.1 + 0.2, 1.0000000000000002, 1e25, 1e-5, -0.0] as $value) {
+            self::assertSame($value, Serializer::unserialize(Serializer::serialize($value)));
+        }
+    }
+
+    public function test_special_floats_roundtrip(): void
+    {
+        self::assertSame('double:INF', Serializer::serialize(INF));
+        self::assertSame('double:-INF', Serializer::serialize(-INF));
+        self::assertSame('double:NAN', Serializer::serialize(NAN));
+
+        self::assertSame(INF, Serializer::unserialize('double:INF'));
+        self::assertSame(-INF, Serializer::unserialize('double:-INF'));
+        self::assertTrue(is_nan(Serializer::unserialize('double:NAN')));
+    }
 }

@@ -203,7 +203,7 @@ Notes for the native path:
 
 - `Encryption::configure()` only fills the **fallback** slot. Container bindings and `Encryption::setResolver()` still win, so calling it inside Laravel/Hyperf changes nothing.
 - `EnvDbDriverDetector` probes the dialect in this order: constructor driver (`db_driver` from `configure()`) → a `PDO` connection passed to `new EnvDbDriverDetector(null, $pdo)` → `ENCRYPTION_DB_DRIVER` → MySQL as the default. (`Encryption::db()` uses the configure/`ENCRYPTION_DB_DRIVER` levels; pass `PDO` only when constructing a detector yourself.)
-- Payload types follow the serialization envelope: `string`, `int`, `float`, `bool`, `null` (`$serialize = true`, the default). With `$serialize = false` pass a scalar or a `Stringable` — arrays and objects throw `SerializationException` instead of a raw `TypeError`.
+- Payload types follow the serialization envelope: `string`, `int`, `float`, `bool`, `null` (`$serialize = true`, the default). Floats round-trip at full IEEE-754 precision, including `INF`, `-INF` and `NAN`. With `$serialize = false` pass a scalar or a `Stringable` — arrays and objects throw `SerializationException` instead of a raw `TypeError`.
 - `Encryption::isEncrypted()` recognises the **application-level** payload format only (`\x01`/`\x02` prefix); DB-format ciphertext is checked by the DB encrypter internally.
 - Failed decryption is not fatal by default: `Encryption::php()->decrypt()` returns the input unchanged unless you pass `$strict = true` as the third argument (`rotateToCurrentKey()` is always strict).
 
