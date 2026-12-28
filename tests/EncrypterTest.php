@@ -125,6 +125,39 @@ final class EncrypterTest extends TestCase
         self::assertSame('blank', $encrypter->decrypt($payload, true));
     }
 
+    public function test_previous_key_length_must_match_cipher_128(): void
+    {
+        $encrypter = new PHPEncrypter(new KeyRingTestConfig(str_repeat('k', 16), [str_repeat('o', 32)], 'aes-128-ecb'));
+
+        $this->expectException(MissingEncryptionKeyException::class);
+        $this->expectExceptionMessage('The previous encryption key must be 16 bytes for cipher [aes-128-ecb].');
+        $encrypter->decrypt(base64_encode("\x01" . str_repeat("\x00", 33)));
+    }
+
+    public function test_previous_key_length_must_match_cipher_256(): void
+    {
+        $encrypter = new PHPEncrypter(new KeyRingTestConfig(str_repeat('k', 32), [str_repeat('o', 16)], 'aes-256-gcm'));
+
+        $this->expectException(MissingEncryptionKeyException::class);
+        $this->expectExceptionMessage('The previous encryption key must be 32 bytes for cipher [aes-256-gcm].');
+        $encrypter->decrypt(base64_encode("\x02" . str_repeat("\x00", 60)));
+    }
+
+    public function test_base64_previous_key_is_normalized_and_validated(): void
+    {
+        $old = str_repeat('o', 16);
+        $new = str_repeat('n', 16);
+        $payload = (new PHPEncrypter(new KeyRingTestConfig($old, [])))->encrypt('b64-ring', true);
+
+        $encrypter = new PHPEncrypter(new KeyRingTestConfig(
+            'base64:' . base64_encode($new),
+            ['base64:' . base64_encode($old)],
+            'aes-128-ecb'
+        ));
+
+        self::assertSame('b64-ring', $encrypter->decrypt($payload, true));
+    }
+
     // ── Caching (process-lifetime memoization) ──
 
     public function test_key_and_cipher_are_cached_after_first_use(): void

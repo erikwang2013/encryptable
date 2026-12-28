@@ -65,7 +65,7 @@ abstract class Encrypter
 
             $key = $this->normalizeKey($key);
 
-            $expectedLength = str_contains($cipher, '256') ? 32 : 16;
+            $expectedLength = $this->expectedKeyLength($cipher);
             if (strlen($key) !== $expectedLength) {
                 throw new MissingEncryptionKeyException(
                     "The encryption key must be {$expectedLength} bytes for cipher [{$cipher}]."
@@ -94,6 +94,11 @@ abstract class Encrypter
         }
 
         return $decoded;
+    }
+
+    private function expectedKeyLength(string $cipher): int
+    {
+        return str_contains($cipher, '256') ? 32 : 16;
     }
 
     protected function getEncryptionCipher(): string
@@ -154,6 +159,8 @@ abstract class Encrypter
     {
         if ($this->cachedKeyRing === null) {
             $primary = $this->getEncryptionKey();
+            $cipher = $this->getEncryptionCipher();
+            $expectedLength = $this->expectedKeyLength($cipher);
             $ring = [$primary];
 
             foreach ($this->encryptableConfig->getPreviousKeys() as $key) {
@@ -164,6 +171,11 @@ abstract class Encrypter
                 $key = $this->normalizeKey($key);
                 if ($key === '' || $key === $primary) {
                     continue;
+                }
+                if (strlen($key) !== $expectedLength) {
+                    throw new MissingEncryptionKeyException(
+                        "The previous encryption key must be {$expectedLength} bytes for cipher [{$cipher}]."
+                    );
                 }
                 if (in_array($key, $ring, true)) {
                     continue;

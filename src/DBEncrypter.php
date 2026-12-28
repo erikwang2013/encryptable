@@ -29,6 +29,10 @@ use LogicException;
  *   + random IV). Never mix both formats in one column.
  * - SQL decrypt fragments use the primary key only; rotating DB-side ciphertext requires
  *   re-encryption (e.g. read with PHP decrypt after migrating keys, or an ALTER pipeline).
+ * - The key is embedded in SQL as hex (UNHEX / decode(..., 'hex')), so raw or base64: keys
+ *   containing quotes, backslashes or NUL bytes stay valid SQL.
+ * - MySQL AES_DECRYPT follows the session block_encryption_mode; set it to aes-128-ecb or
+ *   aes-256-ecb to match the key size (PostgreSQL pgcrypto selects AES from the key length).
  * - serialize=true embeds the {@see Serializer} envelope (same as PHPEncrypter). For columns used
  *   in query comparisons use serialize=false so the stored plaintext is the raw string.
  */
@@ -107,19 +111,13 @@ class DBEncrypter extends Encrypter
             );
         }
 
+        $keyHex = bin2hex($this->getEncryptionKey());
+
         if ($this->driverDetector->isPostgres()) {
-            return sprintf(
-                $this->getPostgresGrammarDecrypt(),
-                $payload,
-                $this->escapeSqlString($this->getEncryptionKey())
-            );
+            return sprintf($this->getPostgresGrammarDecrypt(), $payload, $keyHex);
         }
 
-        return sprintf(
-            $this->getMysqlGrammarDecrypt(),
-            $payload,
-            $this->escapeSqlString($this->getEncryptionKey())
-        );
+        return sprintf($this->getMysqlGrammarDecrypt(), $payload, $keyHex);
     }
 
     /**
@@ -157,20 +155,15 @@ class DBEncrypter extends Encrypter
         return hash('sha256', $encryptionKey . ':hmac', true);
     }
 
-    private function escapeSqlString(string $value): string
-    {
-        return str_replace("'", "''", $value);
-    }
-
     protected function getMysqlGrammarDecrypt(): string
     {
         // SUBSTRING(str, 33) is 1-based: skips the 32-byte HMAC prefix, leaves raw plaintext.
-        return "CONVERT( SUBSTRING( AES_DECRYPT( FROM_BASE64(%s), '%s' ), 33 ) USING 'UTF8' )";
+        return "CONVERT( SUBSTRING( AES_DECRYPT( FROM_BASE64(%s), UNHEX('%s') ), 33 ) USING 'UTF8' )";
     }
 
     protected function getPostgresGrammarDecrypt(): string
     {
         // 'aes-ecb' explicitly — pgcrypto's default 'aes' is CBC and requires an IV.
-        return "substring( convert_from( decrypt( decode(%s, 'base64'), '%s', 'aes-ecb' ), 'UTF8' ) from 33 )";
+        return "substring( convert_from( decrypt( decode(%s, 'base64'), decode('%s', 'hex'), 'aes-ecb' ), 'UTF8' ) from 33 )";
     }
 }

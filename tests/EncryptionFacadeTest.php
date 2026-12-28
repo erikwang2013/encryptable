@@ -10,6 +10,7 @@ namespace Erikwang2013\Encryptable\Tests;
 
 use Erikwang2013\Encryptable\Contracts\EncryptableConfigContract;
 use Erikwang2013\Encryptable\Encryption;
+use Erikwang2013\Encryptable\Exceptions\DecryptException;
 use Erikwang2013\Encryptable\Exceptions\MissingEncryptionKeyException;
 use Erikwang2013\Encryptable\PHPEncrypter;
 use Illuminate\Container\Container;
@@ -191,5 +192,23 @@ final class EncryptionFacadeTest extends TestCase
         self::assertTrue(Encryption::isEncrypted(Encryption::php()->encrypt('x')));
         self::assertFalse(Encryption::isEncrypted('plain'));
         self::assertFalse(Encryption::isEncrypted(null));
+    }
+
+    public function test_facade_decrypt_forwards_strict_mode(): void
+    {
+        Encryption::setFallbackConfig(new KeyRingTestConfig(str_repeat('k', 32), [], 'aes-256-gcm'));
+
+        $payload = Encryption::php()->encrypt('strict-check');
+        self::assertIsString($payload);
+        $decoded = base64_decode($payload, true);
+        self::assertNotFalse($decoded);
+        $decoded[2] = $decoded[2] === "\x00" ? "\x01" : "\x00";
+        $tampered = base64_encode($decoded);
+
+        self::assertSame($tampered, Encryption::php()->decrypt($tampered, true, false));
+        self::assertSame($tampered, Encryption::php()->decrypt($tampered));
+
+        $this->expectException(DecryptException::class);
+        Encryption::php()->decrypt($tampered, true, true);
     }
 }
