@@ -35,6 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ steps.version.outputs.next }}" \
-            --title "Release ${{ steps.version.outputs.next }}" \
+            --title "${{ steps.version.outputs.next }}" \
             --generate-notes \
             --target main
