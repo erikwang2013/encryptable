@@ -112,7 +112,7 @@ encryptable/
 │   ├── PHPEncrypter.php                # 应用层路径：AEAD + HMAC、随机 IV、\x01/\x02 载荷格式
 │   ├── DBEncrypter.php                 # 数据库路径：确定性 AES-ECB + SQL 解密片段
 │   ├── Encryptable.php                 # Eloquent Cast（CastsAttributes）
-│   ├── EncryptableServiceProvider.php  # Laravel / Webman 服务提供者：发布配置、注册验证宏
+│   ├── EncryptableServiceProvider.php  # Laravel 服务提供者：发布配置、注册验证宏
 │   ├── Config/                         # ArrayEncryptableConfig · EnvEncryptableConfig · EnvDbDriverDetector（原生 PHP）
 │   ├── Contracts/                      # EncryptableConfigContract · DbDriverDetector
 │   ├── Exceptions/                     # Decrypt · Encrypt · MissingKey · MissingCipher · (Un)Serialization
@@ -121,7 +121,7 @@ encryptable/
 │   ├── Utils/Serializer.php            # 两条加密路径共用的序列化信封
 │   ├── Bridge/
 │   │   ├── Laravel/                    # Illuminate 配置与数据库驱动探测
-│   │   ├── Webman/                     # Webman 原生插件配置读取
+│   │   ├── Webman/                     # Webman 配置读取 + WebmanEncryptable::register() 启动入口
 │   │   ├── Hyperf/                     # ConfigProvider、配置、驱动探测
 │   │   └── ThinkPHP/                   # ThinkphpEncryptable::register()、配置、PSR-11 适配
 │   └── Composer/Plugin.php             # 安装/更新钩子：按识别到的框架栈写入配置
@@ -136,7 +136,7 @@ encryptable/
 │   ├── features.svg                    # 功能设计图
 │   ├── lifecycle.svg                   # 数据 / 查询 / 密钥轮换生命周期
 │   └── README.zh-CN.md                 # 中文说明（本页）
-├── tests/                              # 19 个 PHPUnit 测试类（Cast、加密器、密钥环、桥接、原生 PHP、规则、配置）
+├── tests/                              # 21 个 PHPUnit 测试类（Cast、加密器、密钥环、桥接、原生 PHP、规则、配置）
 ├── .github/workflows/                  # ci.yml（PHP 8.2–8.4 + PHP 8.0 语法检查）· release.yml
 ├── composer.json                       # composer-plugin 入口与框架元数据
 ├── phpstan.neon.dist · phpunit.xml
@@ -164,7 +164,7 @@ Composer 包名：**[erikwang2013/encryptable](https://packagist.org/packages/er
 | 框架 | 版本（约定） | 接入方式 | Eloquent `$casts`（`Encryptable`） | `Encryption::php()` | `Encryption::db()` | `UniqueEncrypted` / `ExistsEncrypted` 与宏 |
 |------|----------------|----------|-----------------------------------|---------------------|---------------------|---------------------------------------------|
 | **Laravel** | 10.x ~ 12.x（运行环境 PHP ≥ 8.2） | Composer 包发现注册 `EncryptableServiceProvider` + **`config/plugin/erikwang2013/encryptable/app.php`**（或旧版 `config/encryptable.php`） | ✓ | ✓ | ✓ | ✓ |
-| **Webman** | 1.x / 2.x，且项目已引入 **Illuminate**（database / support / validation） | 注册 `EncryptableServiceProvider` + **`config/plugin/erikwang2013/encryptable/app.php`**（Composer 插件或手动） | ✓（使用 Eloquent 时） | ✓ | ✓ | ✓ |
+| **Webman** | 1.x / 2.x，且项目已引入 **Illuminate**（database / support / validation） | 启动时调用 `Bridge\Webman\WebmanEncryptable::register()` + **`config/plugin/erikwang2013/encryptable/app.php`**（Composer 插件或手动） | ✓（使用 Eloquent 时） | ✓ | ✓ | ✓ |
 | **Hyperf** | 2.x / 3.x | `extra.hyperf.config` 合并 `Bridge\Hyperf\ConfigProvider` + **`config/autoload/plugins/erikwang2013/encryptable.php`**（或旧版 `config/autoload/encryptable.php`） | —（非 Laravel 模型 Cast；可在实体/仓储中调用 `Encryption::php()`） | ✓ | ✓（需安装 `hyperf/db-connection`） | —（依赖 Illuminate 校验栈） |
 | **ThinkPHP** | 6.x ~ 8.x | `ThinkphpEncryptable::register($app)` + **`config/plugin/erikwang2013/encryptable/app.php`**（或旧版 `config/encryptable.php`） | —（请用模型获取器/修改器或类型字段自行调用 `Encryption::php()`） | ✓ | ✓ | — |
 | **原生 PHP** | ≥ 8.0，无框架 | `Encryption::configure([...])`，或 `ENCRYPTION_KEY` / `ENCRYPTION_CIPHER` / `ENCRYPTION_PREVIOUS_KEYS` / `ENCRYPTION_DB_DRIVER` | —（无 Eloquent，直接调用 `Encryption::php()`） | ✓ | ✓（`EnvDbDriverDetector`） | —（依赖 Illuminate 校验栈） |
@@ -203,7 +203,7 @@ $sql        = Encryption::db()->decrypt('phone');      // SQL 片段，方言取
 - `EnvDbDriverDetector` 的方言探测顺序：构造函数传入的 driver（`configure()` 的 `db_driver`）→ 传给 `new EnvDbDriverDetector(null, $pdo)` 的 `PDO` 连接 → `ENCRYPTION_DB_DRIVER` → 默认 MySQL。（`Encryption::db()` 走 configure / `ENCRYPTION_DB_DRIVER` 两层；仅在自行构造 detector 时才需要传入 `PDO`。）
 - 载荷类型遵循序列化信封：`string`、`int`、`float`、`bool`、`null`（默认 `$serialize = true`）。`float` 按完整 IEEE-754 精度往返，包含 `INF`、`-INF` 与 `NAN`。使用 `$serialize = false` 时请传标量或 `Stringable`；数组与对象会抛出 `SerializationException`，而不是裸 `TypeError`。
 - `Encryption::isEncrypted()` 只识别**应用层**载荷格式（`\x01`/`\x02` 前缀）；数据库格式的密文由 DBEncrypter 内部判断。
-- 解密失败默认不抛异常：`Encryption::php()->decrypt()` 会原样返回输入，除非在第三个参数传入 `$strict = true`（`rotateToCurrentKey()` 始终严格）。
+- 解密失败默认不抛异常：`Encryption::php()->decrypt()` 会原样返回输入，除非在第三个参数传入 `$strict = true`。`Encryption::db()` 不接受 `$strict = true`（SQL 片段在解密时不会失败），`rotateToCurrentKey()` 只会重加密能用密钥环认证的载荷，其余内容原样返回。
 
 ---
 
@@ -268,7 +268,7 @@ mkdir -p config/autoload/plugins/erikwang2013
 cp vendor/erikwang2013/encryptable/config/stubs/hyperf-plugin-autoload.php config/autoload/plugins/erikwang2013/encryptable.php
 ```
 
-Laravel 也可使用 `vendor:publish`（会发布插件路径、可选旧版扁平文件及 Hyperf stub 路径）：
+Laravel 也可使用 `vendor:publish`（会发布插件路径与可选旧版扁平文件）：
 
 ```bash
 php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServiceProvider" --tag="encryptable-config"
@@ -280,11 +280,13 @@ php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServi
 
 ### Webman（使用 Illuminate 组件时）
 
-按需安装 `illuminate/database`、`illuminate/support`、`illuminate/validation` 等。确保存在 **`config/plugin/erikwang2013/encryptable/app.php`**（Composer 安装钩子或 `vendor:publish` 会生成），然后在插件或启动流程中注册：
+按需安装 `illuminate/database`、`illuminate/support`、`illuminate/validation` 等。确保存在 **`config/plugin/erikwang2013/encryptable/app.php`**（Composer 安装钩子或手动复制会生成），然后在启动代码中调用（例如 `config/bootstrap.php` 里的 bootstrap 类）：
 
-`Erikwang2013\Encryptable\EncryptableServiceProvider`
+```php
+\Erikwang2013\Encryptable\Bridge\Webman\WebmanEncryptable::register();
+```
 
-运行时读取 **`config('plugin.erikwang2013.encryptable.app.key')`** 与 **`.cipher`**，见 [Webman 插件配置说明](https://webman.workerman.net/doc/zh-cn/plugin/create.html)。
+运行时读取 **`config('plugin.erikwang2013.encryptable.app.key')`** 与 **`.cipher`**（见 [Webman 插件配置说明](https://webman.workerman.net/doc/zh-cn/plugin/create.html)），数据库方言从 **`config('database.default')`** / **`database.connections.*.driver`** 读取（取不到时回退 `ENCRYPTION_DB_DRIVER`）。**不要**在 Webman 中注册 `EncryptableServiceProvider`（它面向 Laravel 的 Application 容器）。
 
 ### Hyperf
 
@@ -324,11 +326,11 @@ php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServi
 | 方面 | 行为 |
 |------|------|
 | **配置契约** | `EncryptableConfigContract::getPreviousKeys(): array` 表示仅用于**解密兜底**的已下线密钥列表，在主密钥 `getKey()` 无法解出合法明文后再**按顺序**尝试。Laravel（`encryptable.previous_keys`）、Webman 插件 `app.php`、Hyperf（`plugins.*` / `encryptable.*`）、ThinkPHP（`encryptable.previous_keys`）、无容器时的 `EnvEncryptableConfig`（`ENCRYPTION_PREVIOUS_KEYS`）均已对接。 |
-| **解析** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` 将环境变量或配置统一为 `list<string>`：支持逗号分隔、`["k1","k2"]` 形式的 JSON 字符串、或 PHP 数组。 |
+| **解析** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` 将环境变量或配置统一为 `list<string>`：支持逗号分隔（各项首尾空白会被裁剪）、`["k1","k2"]` 形式的 JSON 字符串、或 PHP 数组。数组 / JSON 条目保留原始字节，因此首尾含空白字节的原始二进制密钥轮换后仍可用；密钥可能含逗号时请用 `base64:` 形式。 |
 | **密钥环** | 基类 `Encrypter::getDecryptionKeyRing()` 生成 `[主密钥, …previous_keys]`，去空、去与主密钥重复项。**环内所有密钥须与主密钥使用同一 `cipher` 且规范化后的密钥长度一致**；长度不符的旧钥会抛出 `MissingEncryptionKeyException`。 |
 | **加密** | `PHPEncrypter::encrypt()` **仅使用主密钥**（`getKey()`），不会用 `previous_keys` 加密。 |
 | **解密与 `isEncrypted()`** | 解密按密钥环顺序逐个尝试，仅当结果以包内约定的脏前缀（`crypt:`）开头时才视为成功，避免把错误密钥产生的乱码当成明文。`isEncrypted()` 本身只做轻量格式检查（严格 base64 + `\x01`/`\x02` 标记 + 最小长度），不执行任何 OpenSSL 运算。 |
-| **重加密 API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)`：先用密钥环解密，再用**当前主密钥**加密。`Encryption::php()->rotateToCurrentKey(...)` 为其代理。非密文原样返回；旧版 V0（无标记、非 AEAD）密文会被认证并迁移为当前格式；`null` 仍为 `null`。 |
+| **重加密 API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)`：先用密钥环解密，再用**当前主密钥**加密。`Encryption::php()->rotateToCurrentKey(...)` 为其代理。只有能用密钥环认证的载荷会被重加密：非密文（包括仅格式相似的 base64 文本）与无法解密的旧版 V0（无标记、非 AEAD）载荷原样返回；可解密的 V0 载荷会迁移为当前格式；`null` 仍为 `null`。需要严格校验请用 `Encryption::php()->decrypt($payload, true, true)`。 |
 | **不适用场景** | **`Encryption::db()` / `DBEncrypter`**：生成 SQL 时**只嵌入主密钥**，**不读取** `previous_keys`。数据库函数侧密文轮换需在应用层或迁移脚本中解密再写回，不能依赖本节的密钥环。 |
 
 #### 建议上线步骤（运维）
@@ -464,12 +466,14 @@ Validator::make($data, [
 ]);
 ```
 
+> 规则用标准序列化信封（`$serialize = true`）加密传入值，因此加密列必须存放**字符串**（例如通过 `Encryptable` cast 以字符串写入）。若存成 `int` / `float` / `bool`，信封为 `integer:…` / `double:…` / `boolean:…`，与规则的字符串查找不匹配——请统一按字符串保存，或自行用 `Encryption::php()->encrypt($typedValue)` 比较。
+
 ---
 
 ## 依赖与 Composer 说明
 
 - **正式依赖**仅包含 `php`、`ext-openssl`、`psr/container`，避免在 **Hyperf** 等栈中强行拉入整套 Illuminate。
-- **Laravel / Webman（Illuminate）**：请通过 `laravel/framework` 或按需引入的 `illuminate/*` 满足 `EncryptableServiceProvider`、Cast 与验证规则对 Illuminate 的要求（详见 `composer.json` 的 `suggest` 段）。
+- **Laravel / Webman（Illuminate）**：请通过 `laravel/framework` 或按需引入的 `illuminate/*` 满足 Eloquent Cast、`EncryptableServiceProvider`（仅 Laravel）与验证规则对 Illuminate 的要求（详见 `composer.json` 的 `suggest` 段）；Webman 的容器接线由 `WebmanEncryptable::register()` 完成。
 
 ---
 

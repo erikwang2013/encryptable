@@ -23,16 +23,17 @@ class ThinkphpEncryptable
     {
         self::bootstrapEncryptableConfig($app);
 
-        $app->singleton(EncryptableConfigContract::class, ThinkEncryptableConfig::class);
-        $app->singleton(DbDriverDetector::class, ThinkDbDriverDetector::class);
+        // ThinkPHP's container has no singleton(); bind() caches the resolved instance.
+        $app->bind(EncryptableConfigContract::class, ThinkEncryptableConfig::class);
+        $app->bind(DbDriverDetector::class, ThinkDbDriverDetector::class);
 
-        $app->singleton(PHPEncrypter::class, function () use ($app) {
+        $app->bind(PHPEncrypter::class, function () use ($app) {
             return new PHPEncrypter(
                 $app->make(EncryptableConfigContract::class)
             );
         });
 
-        $app->singleton(DBEncrypter::class, function () use ($app) {
+        $app->bind(DBEncrypter::class, function () use ($app) {
             return new DBEncrypter(
                 $app->make(EncryptableConfigContract::class),
                 $app->make(DbDriverDetector::class)
@@ -51,12 +52,8 @@ class ThinkphpEncryptable
      */
     private static function bootstrapEncryptableConfig(App $app): void
     {
-        if (! function_exists('root_path')) {
-            return;
-        }
-
         [$vendor, $package] = PackagePluginPaths::splitVendorPackage();
-        $plugin = root_path('config/plugin/'.$vendor.'/'.$package.'/app.php');
+        $plugin = $app->getRootPath().'config/plugin/'.$vendor.'/'.$package.'/app.php';
         if (! is_file($plugin)) {
             return;
         }

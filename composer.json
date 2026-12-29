@@ -28,6 +28,7 @@
         "psr/container": "^1.1|^2.0"
     },
     "require-dev": {
+        "hyperf/contract": "^3.2",
         "illuminate/contracts": "^10.0|^11.0|^12.0",
         "illuminate/database": "^10.0|^11.0|^12.0",
         "illuminate/support": "^10.0|^11.0|^12.0",
@@ -37,7 +38,8 @@
         "orchestra/testbench": "^8.0|^9.0|^10.0",
         "pestphp/pest": "^2.34|^3.0",
         "pestphp/pest-plugin-laravel": "^2.4|^3.0",
-        "phpunit/phpunit": "^10.5|^11.0"
+        "phpunit/phpunit": "^10.5|^11.0",
+        "topthink/framework": "^8.1"
     },
     "autoload": {
         "psr-4": {
@@ -83,7 +85,7 @@
         "hyperf/framework": "Hyperf 2–3: ConfigProvider is registered via composer extra (see docs).",
         "hyperf/db-connection": "Required for Hyperf DB decrypt snippets (Encryption::db()).",
         "topthink/framework": "ThinkPHP 6–8: call ThinkphpEncryptable::register($app) during boot.",
-        "workerman/webman": "Webman: install suggested Illuminate packages, then register EncryptableServiceProvider."
+        "workerman/webman": "Webman: install suggested Illuminate packages, then call Bridge\\Webman\\WebmanEncryptable::register() during bootstrap."
     },
     "minimum-stability": "dev",
     "prefer-stable": true

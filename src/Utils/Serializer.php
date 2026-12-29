@@ -38,9 +38,21 @@ class Serializer
         }
 
         if ($valueType === 'double') {
-            // var_export honours serialize_precision=-1 (shortest exact round-trip);
-            // strval() uses precision=14 and silently drops digits, e.g. 0.1+0.2.
-            return 'double:' . var_export($value, true);
+            // var_export honours serialize_precision; pin -1 (shortest exact round-trip)
+            // so apps that changed the ini still round-trip 0.1+0.2.
+            $previous = ini_get('serialize_precision');
+            if ($previous !== '-1') {
+                ini_set('serialize_precision', '-1');
+            }
+            try {
+                $formatted = var_export($value, true);
+            } finally {
+                if ($previous !== false && $previous !== '-1') {
+                    ini_set('serialize_precision', $previous);
+                }
+            }
+
+            return 'double:' . $formatted;
         }
 
         return "{$valueType}:" . strval($value);

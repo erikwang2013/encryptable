@@ -124,7 +124,8 @@ class PHPEncrypter extends Encrypter
             return null;
         }
 
-        if (! $this->isEncrypted($payload) && ! $this->isDecryptablePayload($payload)) {
+        // Format-only lookalikes (e.g. base64 binary text) are plaintext, not ciphertext.
+        if (! $this->isDecryptablePayload($payload)) {
             return $payload;
         }
 

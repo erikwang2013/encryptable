@@ -21,12 +21,14 @@ final class ThinkPsrContainerAdapter implements ContainerInterface
     ) {
     }
 
-    public function get(string $id): mixed
+    /** @param string $id */
+    public function get($id): mixed
     {
         return $this->think->make($id);
     }
 
-    public function has(string $id): bool
+    /** @param string $id */
+    public function has($id): bool
     {
         if (method_exists($this->think, 'bound') && $this->think->bound($id)) {
             return true;

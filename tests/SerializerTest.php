@@ -123,4 +123,19 @@ final class SerializerTest extends TestCase
         self::assertSame(-INF, Serializer::unserialize('double:-INF'));
         self::assertTrue(is_nan(Serializer::unserialize('double:NAN')));
     }
+
+    public function test_float_precision_does_not_depend_on_serialize_precision_ini(): void
+    {
+        $previous = ini_get('serialize_precision');
+
+        try {
+            ini_set('serialize_precision', '14');
+
+            self::assertSame('double:0.30000000000000004', Serializer::serialize(0.1 + 0.2));
+        } finally {
+            if ($previous !== false) {
+                ini_set('serialize_precision', $previous);
+            }
+        }
+    }
 }

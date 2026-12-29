@@ -247,20 +247,31 @@ final class PHPEncrypterTest extends TestCase
         self::assertSame($base64Plain, $encrypter->rotateToCurrentKey($base64Plain, false));
     }
 
+    public function test_rotate_leaves_lookalike_plaintext_unchanged(): void
+    {
+        $lookalike = base64_encode("\x01" . str_repeat('A', 40));
+
+        foreach ([str_repeat('k', 16) => 'aes-128-ecb', str_repeat('k', 32) => 'aes-256-gcm'] as $key => $cipher) {
+            $encrypter = $this->make($key, $cipher);
+            self::assertTrue($encrypter->isEncrypted($lookalike));
+
+            self::assertSame($lookalike, $encrypter->rotateToCurrentKey($lookalike, false));
+        }
+    }
+
     // ── Rotation ──
 
-    public function test_rotate_to_current_key_propagates_strict_failure(): void
+    public function test_rotate_returns_unauthenticated_payload_unchanged(): void
     {
         $encrypter = $this->make(str_repeat('k', 16));
         $payload = $encrypter->encrypt('rotate-me');
 
         $decoded = base64_decode($payload, true);
-        $decoded[0] = "\x02"; // claim V2 format → decrypt must fail hard
-        // also corrupt ciphertext so the HMAC check rejects before openssl_decrypt
+        $decoded[0] = "\x02"; // claim V2 format → HMAC check rejects
         $decoded[3] = $decoded[3] === "\x00" ? "\x01" : "\x00";
 
-        $this->expectException(DecryptException::class);
-        $encrypter->rotateToCurrentKey(base64_encode($decoded));
+        $tampered = base64_encode($decoded);
+        self::assertSame($tampered, $encrypter->rotateToCurrentKey($tampered));
     }
 
     public function test_v2_marker_with_non_aead_cipher_does_not_emit_warning(): void
