@@ -114,7 +114,7 @@ encryptable/
 │   ├── PHPEncrypter.php                # application path: AEAD + HMAC, random IV, \x01/\x02 payload formats
 │   ├── DBEncrypter.php                 # DB path: deterministic AES-ECB + SQL decrypt fragments
 │   ├── Encryptable.php                 # Eloquent cast (CastsAttributes)
-│   ├── EncryptableServiceProvider.php  # Laravel/Webman provider: publishes config, registers validation macros
+│   ├── EncryptableServiceProvider.php  # Laravel provider: publishes config, registers validation macros
 │   ├── Config/                         # ArrayEncryptableConfig · EnvEncryptableConfig · EnvDbDriverDetector (native PHP)
 │   ├── Contracts/                      # EncryptableConfigContract · DbDriverDetector
 │   ├── Exceptions/                     # Decrypt · Encrypt · MissingKey · MissingCipher · (Un)Serialization
@@ -123,7 +123,7 @@ encryptable/
 │   ├── Utils/Serializer.php            # serialization envelope shared by both encrypters
 │   ├── Bridge/
 │   │   ├── Laravel/                    # Illuminate config + DB driver detector
-│   │   ├── Webman/                     # native Webman plugin config reader
+│   │   ├── Webman/                     # Webman config reader + WebmanEncryptable::register() bootstrap
 │   │   ├── Hyperf/                     # ConfigProvider, config, DB driver detector
 │   │   └── ThinkPHP/                   # ThinkphpEncryptable::register(), config, PSR-11 adapter
 │   └── Composer/Plugin.php             # install/update hook: publishes config for the detected stack
@@ -138,7 +138,7 @@ encryptable/
 │   ├── features.svg                    # feature design
 │   ├── lifecycle.svg                   # value / query / key-rotation lifecycles
 │   └── README.zh-CN.md                 # Chinese README
-├── tests/                              # 19 PHPUnit test classes (cast, encrypters, key ring, bridges, native PHP, rules, config)
+├── tests/                              # 21 PHPUnit test classes (cast, encrypters, key ring, bridges, native PHP, rules, config)
 ├── .github/workflows/                  # ci.yml (PHP 8.2–8.4 + PHP 8.0 syntax check) · release.yml
 ├── composer.json                       # composer-plugin entry point + framework metadata
 ├── phpstan.neon.dist · phpunit.xml
@@ -166,7 +166,7 @@ The table below summarizes **expected compatibility**, how to wire the package, 
 | Framework | Version (expected) | Integration | Eloquent `$casts` (`Encryptable`) | `Encryption::php()` | `Encryption::db()` | `UniqueEncrypted` / `ExistsEncrypted` & macros |
 |-----------|--------------------|--------------|-------------------------------------|----------------------|---------------------|--------------------------------------------------|
 | **Laravel** | 10.x–12.x (PHP ≥ 8.2) | Package discovery registers `EncryptableServiceProvider` + **`config/plugin/erikwang2013/encryptable/app.php`** (or legacy `config/encryptable.php`) | ✓ | ✓ | ✓ | ✓ |
-| **Webman** | 1.x / 2.x with **Illuminate** (database / support / validation) | Register `EncryptableServiceProvider` + **`config/plugin/erikwang2013/encryptable/app.php`** (Composer plugin or manual) | ✓ (when using Eloquent) | ✓ | ✓ | ✓ |
+| **Webman** | 1.x / 2.x with **Illuminate** (database / support / validation) | Call `Bridge\Webman\WebmanEncryptable::register()` + **`config/plugin/erikwang2013/encryptable/app.php`** (Composer plugin or manual) | ✓ (when using Eloquent) | ✓ | ✓ | ✓ |
 | **Hyperf** | 2.x / 3.x | `extra.hyperf.config` merges `Bridge\Hyperf\ConfigProvider` + **`config/autoload/plugins/erikwang2013/encryptable.php`** (or legacy `config/autoload/encryptable.php`) | — (no Laravel cast; call `Encryption::php()` in entities/repos) | ✓ | ✓ (install `hyperf/db-connection`) | — (needs Illuminate validation stack) |
 | **ThinkPHP** | 6.x–8.x | `ThinkphpEncryptable::register($app)` + **`config/plugin/erikwang2013/encryptable/app.php`** (or legacy `config/encryptable.php`) | — (use accessors/mutators or types with `Encryption::php()`) | ✓ | ✓ | — |
 | **Native PHP** | ≥ 8.0, no framework | `Encryption::configure([...])`, or `ENCRYPTION_KEY` / `ENCRYPTION_CIPHER` / `ENCRYPTION_PREVIOUS_KEYS` / `ENCRYPTION_DB_DRIVER` | — (no Eloquent; call `Encryption::php()`) | ✓ | ✓ (`EnvDbDriverDetector`) | — (needs the Illuminate validation stack) |
@@ -205,7 +205,7 @@ Notes for the native path:
 - `EnvDbDriverDetector` probes the dialect in this order: constructor driver (`db_driver` from `configure()`) → a `PDO` connection passed to `new EnvDbDriverDetector(null, $pdo)` → `ENCRYPTION_DB_DRIVER` → MySQL as the default. (`Encryption::db()` uses the configure/`ENCRYPTION_DB_DRIVER` levels; pass `PDO` only when constructing a detector yourself.)
 - Payload types follow the serialization envelope: `string`, `int`, `float`, `bool`, `null` (`$serialize = true`, the default). Floats round-trip at full IEEE-754 precision, including `INF`, `-INF` and `NAN`. With `$serialize = false` pass a scalar or a `Stringable` — arrays and objects throw `SerializationException` instead of a raw `TypeError`.
 - `Encryption::isEncrypted()` recognises the **application-level** payload format only (`\x01`/`\x02` prefix); DB-format ciphertext is checked by the DB encrypter internally.
-- Failed decryption is not fatal by default: `Encryption::php()->decrypt()` returns the input unchanged unless you pass `$strict = true` as the third argument (`rotateToCurrentKey()` is always strict).
+- Failed decryption is not fatal by default: `Encryption::php()->decrypt()` returns the input unchanged unless you pass `$strict = true` as the third argument. `Encryption::db()` rejects `$strict = true` (SQL fragments cannot fail at decrypt time), and `rotateToCurrentKey()` only re-encrypts payloads that authenticate with a key in the ring (anything else is returned unchanged).
 
 ---
 
@@ -270,7 +270,7 @@ mkdir -p config/autoload/plugins/erikwang2013
 cp vendor/erikwang2013/encryptable/config/stubs/hyperf-plugin-autoload.php config/autoload/plugins/erikwang2013/encryptable.php
 ```
 
-Laravel alternative (`vendor:publish` publishes the plugin file, optional legacy flat file, and the Hyperf stub path for convenience):
+Laravel alternative (`vendor:publish` publishes the plugin file and optional legacy flat file):
 
 ```bash
 php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServiceProvider" --tag="encryptable-config"
@@ -282,11 +282,13 @@ With package auto-discovery enabled, `Erikwang2013\Encryptable\EncryptableServic
 
 ### Webman (with Illuminate)
 
-Install `illuminate/database`, `illuminate/support`, `illuminate/validation`, etc. as needed. Ensure the plugin config exists at **`config/plugin/erikwang2013/encryptable/app.php`** (the Composer plugin or `vendor:publish` creates it). Then register:
+Install `illuminate/database`, `illuminate/support`, `illuminate/validation`, etc. as needed. Ensure the plugin config exists at **`config/plugin/erikwang2013/encryptable/app.php`** (the Composer plugin or manual copy creates it). Then call the Webman bootstrap in your startup code (for example a `config/bootstrap.php` bootstrap class):
 
-`Erikwang2013\Encryptable\EncryptableServiceProvider`
+```php
+\Erikwang2013\Encryptable\Bridge\Webman\WebmanEncryptable::register();
+```
 
-in your plugin/bootstrap code. Runtime reads **`config('plugin.erikwang2013.encryptable.app.key')`** and **`.cipher`**, per [Webman plugin config rules](https://webman.workerman.net/doc/en/plugin/create.html).
+Runtime reads **`config('plugin.erikwang2013.encryptable.app.key')`** and **`.cipher`** (per [Webman plugin config rules](https://webman.workerman.net/doc/en/plugin/create.html)) and detects the SQL dialect from **`config('database.default')`** / **`database.connections.*.driver`** (falling back to `ENCRYPTION_DB_DRIVER`). Do **not** register `EncryptableServiceProvider` in Webman — it targets Laravel's Application container.
 
 ### Hyperf
 
@@ -326,11 +328,11 @@ You can **change the primary encryption key without taking the app offline for a
 | Area | Behavior |
 |------|----------|
 | **Config contract** | `EncryptableConfigContract::getPreviousKeys(): array` — retired keys used **only after** the primary `getKey()` fails to produce valid plaintext. Implemented for Laravel (`encryptable.previous_keys`), Webman plugin `app.php`, Hyperf (`plugins.*` / `encryptable.*`), ThinkPHP (`encryptable.previous_keys`), and `EnvEncryptableConfig` (`ENCRYPTION_PREVIOUS_KEYS`). |
-| **Parsing** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` turns `ENCRYPTION_PREVIOUS_KEYS` or config into a `list<string>`: comma-separated values, or a JSON array string (e.g. `["k1","k2"]`), or an already-loaded PHP array. |
+| **Parsing** | `Erikwang2013\Encryptable\Support\PreviousKeysParser` turns `ENCRYPTION_PREVIOUS_KEYS` or config into a `list<string>`: comma-separated values (whitespace around each entry is trimmed), a JSON array string (e.g. `["k1","k2"]`), or an already-loaded PHP array. Array/JSON entries keep their exact bytes, so raw binary keys with leading/trailing whitespace survive rotation; use `base64:` if a key might contain a comma. |
 | **Key ring** | `Encrypter::getDecryptionKeyRing()` builds `[primary, …previous]` with empty strings and duplicate keys removed. **All keys in the ring must share the same `cipher` and normalized key length**; a wrong-length previous key throws `MissingEncryptionKeyException`. |
 | **Encrypt** | `PHPEncrypter::encrypt()` always uses the **primary** key only (`getKey()`). |
 | **Decrypt & `isEncrypted()`** | Decrypt tries each ring key in order and accepts a plaintext only when it starts with the internal dirty prefix (`crypt:`), so random garbage from a wrong key is not treated as valid. `isEncrypted()` itself is a cheap format check (strict base64 + `\x01`/`\x02` marker + minimum length) and runs no OpenSSL work. |
-| **Re-encrypt API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)` decrypts with the ring then re-encrypts with the **current** primary. **`Encryption::php()->rotateToCurrentKey(...)`** delegates to it. Non-encrypted payloads are returned unchanged; legacy V0 (prefixless, non-AEAD) payloads are authenticated and migrated to the current format; `null` stays `null`. |
+| **Re-encrypt API** | `PHPEncrypter::rotateToCurrentKey(?string $payload, bool $serialize = true)` decrypts with the ring then re-encrypts with the **current** primary. **`Encryption::php()->rotateToCurrentKey(...)`** delegates to it. Only payloads that authenticate with a ring key are re-encrypted: non-encrypted values (including base64 text that merely matches the payload format) and legacy V0 (prefixless, non-AEAD) payloads are returned unchanged when they cannot be decrypted; decryptable V0 payloads are migrated. `null` stays `null`. Use `Encryption::php()->decrypt($payload, true, true)` for strict, throwing verification. |
 | **Out of scope** | **`Encryption::db()` / `DBEncrypter`** — SQL snippets use the **primary** key only. `previous_keys` is **ignored** there. Rotate DB-native encrypted columns with an app-side or migration pipeline (read → decrypt in PHP if needed → write), not via this ring. |
 
 #### Recommended rollout (operations)
@@ -466,12 +468,14 @@ Validator::make($data, [
 ]);
 ```
 
+> The rules encrypt the incoming value with the standard serialization envelope (`$serialize = true`), so the encrypted column must store **strings** (as written through the `Encryptable` cast from string input). Values stored as `int` / `float` / `bool` use a different envelope (`integer:…`, `double:…`, `boolean:…`) and will not match the rule's string lookup — save them as strings, or compare `Encryption::php()->encrypt($typedValue)` yourself.
+
 ---
 
 ## Composer / dependencies
 
 - **Runtime `require`**: only `php`, `ext-openssl`, and `psr/container`, so **Hyperf** projects are not forced to pull all of Illuminate.
-- **Laravel / Webman (Illuminate)**: satisfy `EncryptableServiceProvider`, casts, and rules via `laravel/framework` or the suggested `illuminate/*` packages (see `composer.json` → `suggest`).
+- **Laravel / Webman (Illuminate)**: satisfy the Eloquent cast, `EncryptableServiceProvider` (Laravel), and validation rules via `laravel/framework` or the suggested `illuminate/*` packages (see `composer.json` → `suggest`); Webman only needs `WebmanEncryptable::register()` for the container wiring.
 
 ---
 

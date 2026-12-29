@@ -45,6 +45,13 @@ final class SupportTest extends TestCase
         self::assertSame(['["x"'], PreviousKeysParser::parse('["x"'));
     }
 
+    public function test_parse_malformed_json_array_with_comma_throws(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('previous_keys looks like a JSON array');
+        PreviousKeysParser::parse('["x","y"');
+    }
+
     public function test_parse_json_object_is_not_decoded(): void
     {
         self::assertSame(['{"a":"x"}'], PreviousKeysParser::parse('{"a":"x"}'));
@@ -53,6 +60,15 @@ final class SupportTest extends TestCase
     public function test_parse_array_directly(): void
     {
         self::assertSame(['k1', 'k2'], PreviousKeysParser::parse(['k1', 'k2']));
+    }
+
+    public function test_parse_preserves_raw_key_whitespace_bytes_in_arrays_and_json(): void
+    {
+        $trailing = str_repeat('k', 15)."\n";
+        $leading = ' '.str_repeat('k', 15);
+
+        self::assertSame([$trailing, $leading], PreviousKeysParser::parse([$trailing, $leading]));
+        self::assertSame([$trailing, $leading], PreviousKeysParser::parse(json_encode([$trailing, $leading])));
     }
 
     public function test_parse_associative_array_uses_values(): void

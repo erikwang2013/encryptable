@@ -69,7 +69,7 @@ abstract class EncryptedRule implements Rule
 
     public function passes($attribute, $value): bool
     {
-        $attribute = Str::before($attribute, '.');
+        $attribute = Str::afterLast($attribute, '.');
 
         return ! Validator::make([
             $attribute => Encryption::php()->encrypt($value),

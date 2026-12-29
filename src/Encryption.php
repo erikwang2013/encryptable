@@ -118,8 +118,12 @@ class Encryption
 
     public function decrypt(?string $payload, bool $unserialize = true, bool $strict = false): mixed
     {
-        if ($strict && $this->encrypter instanceof PHPEncrypter) {
-            return $this->encrypter->decrypt($payload, $unserialize, true);
+        if ($this->encrypter instanceof PHPEncrypter) {
+            return $this->encrypter->decrypt($payload, $unserialize, $strict);
+        }
+
+        if ($strict) {
+            throw new RuntimeException('strict decryption is only supported for Encryption::php().');
         }
 
         return $this->encrypter

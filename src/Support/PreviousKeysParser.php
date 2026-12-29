@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace Erikwang2013\Encryptable\Support;
 
+use InvalidArgumentException;
+
 /**
  * Normalizes {@code previous_keys} / {@code ENCRYPTION_PREVIOUS_KEYS} from env or config.
  */
@@ -36,24 +38,31 @@ final class PreviousKeysParser
             if (is_array($decoded)) {
                 return self::normalizeList($decoded);
             }
+            if (str_contains($s, ',')) {
+                throw new InvalidArgumentException('previous_keys looks like a JSON array but could not be decoded.');
+            }
         }
 
-        return self::normalizeList(array_map('trim', explode(',', $s)));
+        return self::normalizeList(explode(',', $s), true);
     }
 
     /**
      * @param array<int|string, mixed> $items
      * @return list<non-empty-string>
      */
-    private static function normalizeList(array $items): array
+    private static function normalizeList(array $items, bool $trim = false): array
     {
         $out = [];
         foreach ($items as $item) {
             if (! is_string($item) && ! is_int($item) && ! is_float($item)) {
                 continue;
             }
-            $k = trim((string) $item);
-            if ($k === '') {
+            $k = (string) $item;
+            if ($trim) {
+                $k = trim($k);
+            }
+            // Skip blank/whitespace-only entries without stripping bytes from real raw keys.
+            if (trim($k) === '') {
                 continue;
             }
             $out[] = $k;

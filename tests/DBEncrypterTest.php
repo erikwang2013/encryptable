@@ -113,6 +113,19 @@ final class DBEncrypterTest extends TestCase
         self::assertFalse($db->isEncrypted(base64_encode("\x02" . str_repeat("\x00", 40))));
     }
 
+    public function test_is_encrypted_handles_marker_collision_with_hmac_first_byte(): void
+    {
+        $db = $this->makeDb(str_repeat('k', 32), 'aes-256-ecb');
+        $payload = $db->encrypt('user77@example.com', false);
+
+        $decoded = base64_decode($payload, true);
+        self::assertNotFalse($decoded);
+        self::assertSame("\x02", $decoded[0]);
+
+        self::assertTrue($db->isEncrypted($payload));
+        self::assertSame($payload, $db->encrypt($payload, false));
+    }
+
     public function test_encrypt_prevents_double_encryption(): void
     {
         $db = $this->makeDb(str_repeat('k', 16), 'aes-128-ecb');
@@ -150,6 +163,7 @@ final class DBEncrypterTest extends TestCase
         self::assertStringContainsString('SUBSTRING(', $sql);
         self::assertStringContainsString('AES_DECRYPT(', $sql);
         self::assertStringContainsString('FROM_BASE64(', $sql);
+        self::assertStringContainsString("USING 'UTF8MB4'", $sql);
         self::assertStringContainsString('email', $sql);
         self::assertStringContainsString("UNHEX('" . bin2hex(str_repeat('k', 16)) . "')", $sql);
         self::assertStringNotContainsString(str_repeat('k', 16), $sql);

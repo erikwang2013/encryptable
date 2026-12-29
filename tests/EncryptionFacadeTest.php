@@ -185,6 +185,15 @@ final class EncryptionFacadeTest extends TestCase
         Encryption::db()->rotateToCurrentKey('anything');
     }
 
+    public function test_db_strict_decrypt_is_rejected(): void
+    {
+        Encryption::setFallbackConfig($this->config);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('strict decryption is only supported for Encryption::php().');
+        Encryption::db()->decrypt('phone', true, true);
+    }
+
     public function test_static_is_encrypted(): void
     {
         Encryption::setFallbackConfig($this->config);

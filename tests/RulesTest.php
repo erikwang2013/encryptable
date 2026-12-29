@@ -224,8 +224,27 @@ final class RulesTest extends TestCase
 
         self::assertTrue($rule->passes('contact.email', 'a@b.c'));
 
-        self::assertArrayHasKey('contact', $this->factory->lastData);
+        self::assertArrayHasKey('email', $this->factory->lastData);
         self::assertArrayNotHasKey('contact.email', $this->factory->lastData);
+    }
+
+    public function test_dotted_attribute_uses_default_column_from_last_segment(): void
+    {
+        $rule = new UniqueEncrypted('users');
+        $this->verifier->count = 0;
+
+        self::assertTrue($rule->passes('contact.email', 'a@b.c'));
+        self::assertSame([['users', 'email', null, []]], $this->verifier->calls);
+    }
+
+    public function test_passes_uses_string_envelope_for_numeric_input(): void
+    {
+        $rule = new UniqueEncrypted('users');
+        $this->verifier->count = 0;
+
+        self::assertTrue($rule->passes('pin', '42'));
+        self::assertSame(Encryption::php()->encrypt('42'), $this->factory->lastData['pin']);
+        self::assertNotSame(Encryption::php()->encrypt(42), $this->factory->lastData['pin']);
     }
 
     // ── message() ──

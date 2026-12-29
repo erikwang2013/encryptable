@@ -164,8 +164,8 @@ abstract class Encrypter
             $ring = [$primary];
 
             foreach ($this->encryptableConfig->getPreviousKeys() as $key) {
-                $key = trim((string) $key);
-                if ($key === '') {
+                $key = (string) $key;
+                if (trim($key) === '') {
                     continue;
                 }
                 $key = $this->normalizeKey($key);

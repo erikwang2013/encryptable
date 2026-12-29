@@ -49,9 +49,9 @@ class DBEncrypter extends Encrypter
     }
 
     /**
-     * Lightweight heuristic: strict base64 + length floor (32-byte HMAC + 1 byte ciphertext) +
-     * first byte is not a PHP-format marker (\x01/\x02). Intentionally cheap — no decryption.
-     * False positives are possible, so encrypt() HMAC-verifies before skipping a payload.
+     * Heuristic: strict base64 + length floor (32-byte HMAC + 1 byte ciphertext) +
+     * first byte is not a PHP-format marker (\x01/\x02). The first byte is the HMAC
+     * byte, so it can collide with the markers; that ambiguous case is HMAC-verified.
      */
     public function isEncrypted(mixed $value): bool
     {
@@ -65,8 +65,11 @@ class DBEncrypter extends Encrypter
         }
 
         $first = $decoded[0];
+        if ($first !== "\x01" && $first !== "\x02") {
+            return true;
+        }
 
-        return $first !== "\x01" && $first !== "\x02";
+        return $this->isDecryptablePayload($value);
     }
 
     public function encrypt(mixed $value, bool $serialize = true): ?string
@@ -75,7 +78,7 @@ class DBEncrypter extends Encrypter
             return null;
         }
 
-        if (is_string($value) && $this->isEncrypted($value) && $this->isDecryptablePayload($value)) {
+        if (is_string($value) && $this->isDecryptablePayload($value)) {
             return $value;
         }
 
@@ -158,7 +161,7 @@ class DBEncrypter extends Encrypter
     protected function getMysqlGrammarDecrypt(): string
     {
         // SUBSTRING(str, 33) is 1-based: skips the 32-byte HMAC prefix, leaves raw plaintext.
-        return "CONVERT( SUBSTRING( AES_DECRYPT( FROM_BASE64(%s), UNHEX('%s') ), 33 ) USING 'UTF8' )";
+        return "CONVERT( SUBSTRING( AES_DECRYPT( FROM_BASE64(%s), UNHEX('%s') ), 33 ) USING 'UTF8MB4' )";
     }
 
     protected function getPostgresGrammarDecrypt(): string

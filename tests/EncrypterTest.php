@@ -143,6 +143,17 @@ final class EncrypterTest extends TestCase
         $encrypter->decrypt(base64_encode("\x02" . str_repeat("\x00", 60)));
     }
 
+    public function test_previous_key_preserves_raw_whitespace_bytes(): void
+    {
+        $old = str_repeat('o', 15)."\n";
+        $new = str_repeat('n', 16);
+        $payload = (new PHPEncrypter(new KeyRingTestConfig($old, [])))->encrypt('ws-ring', true);
+
+        $encrypter = new PHPEncrypter(new KeyRingTestConfig($new, [$old], 'aes-128-ecb'));
+
+        self::assertSame('ws-ring', $encrypter->decrypt($payload, true));
+    }
+
     public function test_base64_previous_key_is_normalized_and_validated(): void
     {
         $old = str_repeat('o', 16);
