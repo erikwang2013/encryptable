@@ -165,7 +165,8 @@ abstract class Encrypter
 
             foreach ($this->encryptableConfig->getPreviousKeys() as $key) {
                 $key = (string) $key;
-                if (trim($key) === '') {
+                // Pinned charlist so PHP 8.6 trim() adding \f cannot discard a raw key byte.
+                if (trim($key, " \t\n\r\0\x0B") === '') {
                     continue;
                 }
                 $key = $this->normalizeKey($key);
