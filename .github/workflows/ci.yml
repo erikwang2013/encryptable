@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       # dev 工具链（phpunit 11/pest/larastan）要求 PHP 8.2+，8.0/8.1 兼容由 syntax-php80 job 验证
       matrix:
-        php: [ '8.2', '8.3', '8.4' ]
+        php: [ '8.2', '8.3', '8.4', '8.5', '8.6' ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +22,7 @@ jobs:
           coverage: none
           cache: composer
       - run: composer update --prefer-dist --no-interaction
+      - run: find src config -name '*.php' -exec php -l {} \;
       - run: vendor/bin/phpunit
       - run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
 
