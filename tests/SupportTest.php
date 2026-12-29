@@ -71,6 +71,14 @@ final class SupportTest extends TestCase
         self::assertSame([$trailing, $leading], PreviousKeysParser::parse(json_encode([$trailing, $leading])));
     }
 
+    public function test_parse_keeps_form_feed_bytes_on_php86(): void
+    {
+        $key = "\f".str_repeat('k', 15);
+
+        self::assertSame([$key, 'b'], PreviousKeysParser::parse($key.', b'));
+        self::assertSame([$key], PreviousKeysParser::parse([$key]));
+    }
+
     public function test_parse_associative_array_uses_values(): void
     {
         self::assertSame(['x', 'y'], PreviousKeysParser::parse(['a' => 'x', 'b' => 'y']));

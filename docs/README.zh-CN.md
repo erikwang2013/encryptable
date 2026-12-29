@@ -6,7 +6,7 @@
 
 ![Locky · 小锁灵 — Encryptable 项目宠物](pet.svg)
 
-在 **PHP 8.0+**（开发工具链需 8.2+）环境下，为敏感字段提供「可检索的匿名化 / 加密」能力：写入数据库前加密，经 Eloquent（或手动 API）读出时解密；同时可生成与 **MySQL / PostgreSQL** 兼容的 SQL 片段，便于在查询条件中对接已加密列。框架是可选项 —— 同样的两条加密路径可在**原生 PHP** 中通过 `Encryption::configure()` 或环境变量直接使用。
+在 **PHP 8.0+**（开发工具链需 8.2+；已测试至 8.6）环境下，为敏感字段提供「可检索的匿名化 / 加密」能力：写入数据库前加密，经 Eloquent（或手动 API）读出时解密；同时可生成与 **MySQL / PostgreSQL** 兼容的 SQL 片段，便于在查询条件中对接已加密列。框架是可选项 —— 同样的两条加密路径可在**原生 PHP** 中通过 `Encryption::configure()` 或环境变量直接使用。
 
 本仓库在思路与行为上参考并演进自开源项目 **[laravel-encryptable](https://github.com/maize-tech/laravel-encryptable)**（Maize Tech）。若需对照原版设计、Issue 与发布说明，请优先查阅该上游仓库。
 
@@ -136,8 +136,8 @@ encryptable/
 │   ├── features.svg                    # 功能设计图
 │   ├── lifecycle.svg                   # 数据 / 查询 / 密钥轮换生命周期
 │   └── README.zh-CN.md                 # 中文说明（本页）
-├── tests/                              # 21 个 PHPUnit 测试类（Cast、加密器、密钥环、桥接、原生 PHP、规则、配置）
-├── .github/workflows/                  # ci.yml（PHP 8.2–8.4 + PHP 8.0 语法检查）· release.yml
+├── tests/                              # 21 个 PHPUnit 测试类，267 个测试（Cast、加密器、密钥环、桥接、原生 PHP、规则、配置）
+├── .github/workflows/                  # ci.yml（PHP 8.2–8.6 + PHP 8.0 语法检查）· release.yml
 ├── composer.json                       # composer-plugin 入口与框架元数据
 ├── phpstan.neon.dist · phpunit.xml
 └── README.md
@@ -149,7 +149,7 @@ encryptable/
 
 | 项目 | 说明 |
 |------|------|
-| PHP | `^8.0`，需启用 `openssl` 扩展。运行时支持 PHP 8.0+（`src/` 未使用任何 8.1+ API；CI 在 8.0 上做语法检查、在 8.2–8.4 上跑测试）；开发工具链（PHPUnit 11 / Pest / Larastan）需 PHP 8.2+ |
+| PHP | `^8.0`，需启用 `openssl` 扩展。运行时支持 PHP 8.0+（`src/` 未使用任何 8.1+ API；CI 在 8.0 上做语法检查、在 8.2–8.6 上跑测试）；开发工具链（PHPUnit 11 / Pest / Larastan）需 PHP 8.2+ |
 | 数据库 | 文档与实现针对 **MySQL**、**PostgreSQL**（`Encryption::db()` 的方言检测依赖驱动名） |
 | 可选扩展 | `ext-pdo` —— 仅用于原生 PHP 的方言探测（`new EnvDbDriverDetector(null, $pdo)`）；用 `ENCRYPTION_DB_DRIVER` 或 `db_driver` 可完全替代 |
 
@@ -302,6 +302,8 @@ php artisan vendor:publish --provider="Erikwang2013\Encryptable\EncryptableServi
 ```php
 \Erikwang2013\Encryptable\Bridge\ThinkPHP\ThinkphpEncryptable::register($app);
 ```
+
+例如在 `app/AppService.php` 的 `register()` 中传入 `$this->app`。已在 ThinkPHP 8.1（`topthink/think`）实测：插件配置注入为 `encryptable.*`，容器绑定按单例解析，`php think service:discover` 仍可正常运行；未使用插件文件时，旧版 `config/encryptable.php` 由 ThinkPHP 原生配置加载器读取。
 
 ---
 

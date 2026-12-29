@@ -44,8 +44,11 @@ final class ServiceProviderTest extends TestCase
     {
         $this->resetContainers();
         array_map('unlink', glob($this->basePath . '/config/encryptable.php') ?: []);
-        @rmdir($this->basePath . '/config');
-        @rmdir($this->basePath);
+        foreach ([$this->basePath . '/config', $this->basePath] as $dir) {
+            if (is_dir($dir)) {
+                rmdir($dir);
+            }
+        }
         parent::tearDown();
     }
 

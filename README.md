@@ -8,7 +8,7 @@
 
 ![Locky · 小锁灵 — the Encryptable project pet](docs/pet.svg)
 
-On **PHP 8.0+** (dev toolchain: 8.2+), this package helps you **anonymize / encrypt sensitive attributes in a query-friendly way**: values are encrypted before persistence and decrypted when read through Eloquent (or manual APIs). It can also emit **MySQL / PostgreSQL**-compatible SQL fragments so you can compare or search against encrypted columns in raw queries. Frameworks are optional — the same two crypto paths run in **plain native PHP** via `Encryption::configure()` or environment variables.
+On **PHP 8.0+** (dev toolchain: 8.2+; tested through 8.6), this package helps you **anonymize / encrypt sensitive attributes in a query-friendly way**: values are encrypted before persistence and decrypted when read through Eloquent (or manual APIs). It can also emit **MySQL / PostgreSQL**-compatible SQL fragments so you can compare or search against encrypted columns in raw queries. Frameworks are optional — the same two crypto paths run in **plain native PHP** via `Encryption::configure()` or environment variables.
 
 This repository evolves from the ideas and behaviour of **[laravel-encryptable](https://github.com/maize-tech/laravel-encryptable)** (Maize Tech). For the original design, issues, and releases, refer to that upstream project.
 
@@ -138,8 +138,8 @@ encryptable/
 │   ├── features.svg                    # feature design
 │   ├── lifecycle.svg                   # value / query / key-rotation lifecycles
 │   └── README.zh-CN.md                 # Chinese README
-├── tests/                              # 21 PHPUnit test classes (cast, encrypters, key ring, bridges, native PHP, rules, config)
-├── .github/workflows/                  # ci.yml (PHP 8.2–8.4 + PHP 8.0 syntax check) · release.yml
+├── tests/                              # 21 PHPUnit test classes, 267 tests (cast, encrypters, key ring, bridges, native PHP, rules, config)
+├── .github/workflows/                  # ci.yml (PHP 8.2–8.6 + PHP 8.0 syntax check) · release.yml
 ├── composer.json                       # composer-plugin entry point + framework metadata
 ├── phpstan.neon.dist · phpunit.xml
 └── README.md
@@ -151,7 +151,7 @@ encryptable/
 
 | Item | Notes |
 |------|--------|
-| PHP | `^8.0` with the `openssl` extension. Runtime supports PHP 8.0+ (no 8.1+ API is used anywhere in `src/`; CI checks syntax on 8.0 and runs the suite on 8.2–8.4); the dev toolchain (PHPUnit 11 / Pest / Larastan) requires PHP 8.2+ |
+| PHP | `^8.0` with the `openssl` extension. Runtime supports PHP 8.0+ (no 8.1+ API is used anywhere in `src/`; CI checks syntax on 8.0 and runs the suite on 8.2–8.6); the dev toolchain (PHPUnit 11 / Pest / Larastan) requires PHP 8.2+ |
 | Databases | Docs and SQL helpers target **MySQL** and **PostgreSQL** (driver name is used to pick the dialect for `Encryption::db()`). |
 | Extensions (optional) | `ext-pdo` — only for the native-PHP dialect probe (`new EnvDbDriverDetector(null, $pdo)`); `ENCRYPTION_DB_DRIVER` or `db_driver` covers the same ground without PDO. |
 
@@ -304,6 +304,8 @@ Runtime reads **`config('plugin.erikwang2013.encryptable.app.key')`** and **`.ci
 ```php
 \Erikwang2013\Encryptable\Bridge\ThinkPHP\ThinkphpEncryptable::register($app);
 ```
+
+For example, call it from `app/AppService.php` → `register()` with `$this->app`. Verified end-to-end against ThinkPHP 8.1 (`topthink/think`): the plugin config is injected as `encryptable.*`, bindings resolve as singletons, and `php think service:discover` keeps working. Legacy `config/encryptable.php` is picked up by ThinkPHP's native config loader when the plugin file is absent.
 
 ---
 

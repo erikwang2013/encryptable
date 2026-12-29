@@ -15,6 +15,9 @@ use InvalidArgumentException;
  */
 final class PreviousKeysParser
 {
+    // Pinned charlist: PHP 8.6 adds \f to trim()'s default, which would alter raw key bytes.
+    private const TRIM_CHARS = " \t\n\r\0\x0B";
+
     /**
      * @return list<non-empty-string>
      */
@@ -28,7 +31,7 @@ final class PreviousKeysParser
             return self::normalizeList($raw);
         }
 
-        $s = trim((string) $raw);
+        $s = trim((string) $raw, self::TRIM_CHARS);
         if ($s === '') {
             return [];
         }
@@ -59,10 +62,10 @@ final class PreviousKeysParser
             }
             $k = (string) $item;
             if ($trim) {
-                $k = trim($k);
+                $k = trim($k, self::TRIM_CHARS);
             }
             // Skip blank/whitespace-only entries without stripping bytes from real raw keys.
-            if (trim($k) === '') {
+            if (trim($k, self::TRIM_CHARS) === '') {
                 continue;
             }
             $out[] = $k;
